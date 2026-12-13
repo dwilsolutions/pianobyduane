@@ -1,0 +1,50 @@
+@import "tailwindcss";
+
+@theme {
+  --color-bg: #0E0F12;
+  --color-surface: #16181D;
+  --color-surface2: #1C1F26;
+  --color-line: #262A31;
+  --color-ink: #ECEDEF;
+  --color-muted: #A3A9B3;
+  --color-soft: #C9CDD4;
+  --color-accent: #E0A458;
+  --color-accent2: #F0C285;
+  --color-onaccent: #1A1206;
+  --color-good: #9FD3AE;
+  --color-field: #14161A;
+  --color-chip: #1F232B;
+  --color-edge: #3A3F48;
+  --color-tint: #1A1712;
+  --color-tintline: #3A2F1E;
+  --color-danger: #E79C86;
+  --font-sans: Inter, system-ui, sans-serif;
+  --font-display: "Space Grotesk", Inter, sans-serif;
+}
+
+/* Light theme: the same tokens with light values (keys and their labels keep their own colours). */
+html.light {
+  --color-bg: #F6F4EF;
+  --color-surface: #FFFFFF;
+  --color-surface2: #EFECE6;
+  --color-line: #E2DED6;
+  --color-ink: #1A1C21;
+  --color-muted: #5E636D;
+  --color-soft: #3E424A;
+  --color-accent: #A8641A;
+  --color-accent2: #8F5414;
+  --color-onaccent: #FFFFFF;
+  --color-good: #2F7A47;
+  --color-field: #FFFFFF;
+  --color-chip: #ECE8E1;
+  --color-edge: #CFCAC1;
+  --color-tint: #FBF1E2;
+  --color-tintline: #E8C996;
+  --color-danger: #B4442A;
+}
+html.light select { color-scheme: light; }
+
+html, body, #root { min-height: 100%; }
+body { margin: 0; background: var(--color-bg); color: var(--color-ink); font-family: var(--font-sans); -webkit-tap-highlight-color: transparent; }
+:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
+select { color-scheme: dark; }
