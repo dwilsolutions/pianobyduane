@@ -96,13 +96,11 @@ Rules:
 - Do not include any lyrics.
 - If you do not know this song well enough to chart it, set found to false and return no sections rather than guessing.`;
 
-async function draft(title: string, artist: string) {
-  if (!title.trim()) return json({ error: 'Give the song a title.' }, 400);
-  const request = (model: string) => claude({
-    model,
-    max_tokens: 6000,
-    stream: true,
-    tools: [{
+const SEARCH_PROMPT = (title: string, artist: string) => `${CHART_PROMPT(title, artist)}
+
+You may not know this song from memory, so first use web search to find existing chord charts of it (chord and tab sites; worship and gospel chord sites for church music). Read two or three. Prefer charts that match the original recording, and note its key. Take only the chords and the song structure from them; never copy lyrics into your answer. Then call chord_chart exactly once. Mark bars where your sources disagree as unsure. Set found to false only if you could not find a usable chart.`;
+
+const CHART_TOOL = {
       name: 'chord_chart',
       description: 'A chord chart of the song, section by section.',
       input_schema: { type: 'object', properties: {
@@ -118,10 +116,19 @@ async function draft(title: string, artist: string) {
         form: { type: 'array', items: { type: 'string' } },
         note: { type: 'string', description: 'One short line for the player, e.g. capo, tuning or a key change. Empty if none.' },
       }, required: ['found', 'key', 'bpm', 'beats_per_bar', 'sections', 'form', 'note'] },
-    }],
+    };
+
+async function draft(title: string, artist: string, search: boolean) {
+  if (!title.trim()) return json({ error: 'Give the song a title.' }, 400);
+  const request = (model: string) => claude({
+    model,
+    max_tokens: 6000,
+    stream: true,
+    tools: [CHART_TOOL],
     tool_choice: { type: 'tool', name: 'chord_chart' },
     messages: [{ role: 'user', content: CHART_PROMPT(title.trim().slice(0, 200), artist.trim().slice(0, 200)) }],
   });
+  if (search) return searchDraft(title.trim().slice(0, 200), artist.trim().slice(0, 200));
   let lastError = '';
   for (const model of [CHART_MODEL, ...CHART_FALLBACKS]) {
     const r = await request(model);
@@ -133,18 +140,40 @@ async function draft(title: string, artist: string) {
   return json({ error: lastError }, 502);
 }
 
+/** Same chart tool, but Claude may search the web first; the chart tool is then called once. */
+async function searchDraft(title: string, artist: string) {
+  let lastError = '';
+  for (const model of [CHART_MODEL, ...CHART_FALLBACKS]) {
+    const r = await claude({
+      model,
+      max_tokens: 8000,
+      stream: true,
+      tools: [{ type: 'web_search_20250305', name: 'web_search', max_uses: 5 }, CHART_TOOL],
+      tool_choice: { type: 'auto' },
+      messages: [{ role: 'user', content: SEARCH_PROMPT(title, artist) }],
+    });
+    if (r.ok && r.body) return new Response(r.body, { headers: { 'content-type': 'text/event-stream', 'cache-control': 'no-store' } });
+    lastError = await apiError(r, `search-draft ${model}`);
+    if (/web search/i.test(lastError) && /not enabled|disabled/i.test(lastError)) {
+      return json({ error: 'Web search is switched off for your Claude API organisation. Turn it on in the Claude Console (Settings → Privacy) to let the app look songs up.' }, 502);
+    }
+    if (![400, 404, 429, 500, 529].includes(r.status)) break;
+  }
+  return json({ error: lastError }, 502);
+}
+
 export default async (req: Request) => {
   if (req.method !== 'POST') return json({ error: 'Use POST.' }, 405);
   const email = await signedInEmail(req);
   if (email === null) return json({ error: 'Sign in again to continue.' }, 401);
   const allowed = (Netlify.env.get('ALLOWED_EMAILS') ?? '').split(',').map((s) => s.trim().toLowerCase()).filter(Boolean);
   if (allowed.length && !allowed.includes(email.toLowerCase())) return json({ error: 'This account can’t use the chart service.' }, 403);
-  let body: Record<string, string> = {};
+  let body: Record<string, unknown> = {};
   try { body = await req.json(); } catch { return json({ error: 'Bad request.' }, 400); }
   const path = new URL(req.url).pathname;
   try {
     if (path === '/api/identify') return await identify(String(body.url ?? ''));
-    if (path === '/api/draft') return await draft(String(body.title ?? ''), String(body.artist ?? ''));
+    if (path === '/api/draft') return await draft(String(body.title ?? ''), String(body.artist ?? ''), body.search === true || (body.search as unknown) === 'true');
     return json({ error: 'Not found.' }, 404);
   } catch (e) {
     return json({ error: e instanceof Error ? e.message : 'Something went wrong.' }, 500);

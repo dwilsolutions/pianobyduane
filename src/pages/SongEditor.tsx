@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { ArrowDown, ArrowLeft, ArrowUp, Check, Loader2, Play, Plus, RefreshCw, Square, X } from 'lucide-react';
-import { draftChart } from '@/data/chartService';
+import { draftChart, type DraftStatus } from '@/data/chartService';
+import { DraftStatusText } from '@/components/DraftStatusText';
 import { MAJOR_KEYS, MINOR_KEYS, pretty } from '@/theory/notes';
 import { draftProblems, toDraft, useDeleteSong, useSaveSong, useSong, type SongDraft } from '@/data/songs';
 import { formatBars, parseBars } from '@/songs/sections';
@@ -32,7 +33,7 @@ export default function SongEditor() {
   const [link, setLink] = useState('');
   const [errors, setErrors] = useState<string[]>([]);
   const [playing, setPlaying] = useState<{ section: number; bar: number } | null>(null);
-  const [redraft, setRedraft] = useState<{ state: 'idle' | 'asking' | 'working' | 'unknown'; names: string[]; error: unknown }>({ state: 'idle', names: [], error: null });
+  const [redraft, setRedraft] = useState<{ state: 'idle' | 'asking' | 'working' | 'unknown'; status: DraftStatus | null; error: unknown }>({ state: 'idle', status: null, error: null });
 
   useEffect(() => {
     if (song.data && !d) {
@@ -93,14 +94,14 @@ export default function SongEditor() {
 
   /** Replace the chart with a fresh draft (not saved until you press Save). */
   const runRedraft = async () => {
-    setRedraft({ state: 'working', names: [], error: null });
+    setRedraft({ state: 'working', status: null, error: null });
     try {
-      const nd = await draftChart(d.title, d.artist, (names) => setRedraft((r) => ({ ...r, names })));
-      if (!nd.found) { setRedraft({ state: 'unknown', names: [], error: null }); return; }
+      const nd = await draftChart(d.title, d.artist, (status) => setRedraft((r) => ({ ...r, status })));
+      if (!nd.found) { setRedraft({ state: 'unknown', status: null, error: null }); return; }
       setD({ ...d, song_key: nd.songKey, bpm: nd.bpm, beats_per_bar: nd.beatsPerBar, sections: nd.sections, form: nd.form });
-      setRedraft({ state: 'idle', names: [], error: null });
+      setRedraft({ state: 'idle', status: null, error: null });
     } catch (error) {
-      setRedraft({ state: 'idle', names: [], error });
+      setRedraft({ state: 'idle', status: null, error });
     }
   };
 
@@ -212,8 +213,8 @@ export default function SongEditor() {
                 <div className="flex flex-wrap gap-2"><Button onClick={runRedraft} disabled={!d.title.trim()}>Redraft</Button><Button variant="ghost" onClick={() => setRedraft({ ...redraft, state: 'idle' })}>Cancel</Button></div>
               </>
             )}
-            {redraft.state === 'working' && <div className="flex items-center gap-2 text-sm text-soft" aria-live="polite"><Loader2 size={16} className="animate-spin text-accent" aria-hidden />Drafting… {redraft.names.length ? `found ${redraft.names.join(' · ')}` : 'this usually takes 15–40 seconds'}</div>}
-            {redraft.state === 'unknown' && <div className="text-sm text-soft">The app doesn't know this song well enough to draft it; your chart is unchanged. <button type="button" className="font-semibold" onClick={() => setRedraft({ ...redraft, state: 'idle' })}>OK</button></div>}
+            {redraft.state === 'working' && <div className="flex items-start gap-2 text-sm text-soft" aria-live="polite"><Loader2 size={16} className="mt-0.5 shrink-0 animate-spin text-accent" aria-hidden /><DraftStatusText status={redraft.status} /></div>}
+            {redraft.state === 'unknown' && <div className="text-sm text-soft">No usable chart for this song, from memory or online; your chart is unchanged. <button type="button" className="font-semibold" onClick={() => setRedraft({ ...redraft, state: 'idle' })}>OK</button></div>}
             {redraft.error ? <ErrorNote error={redraft.error} /> : null}
           </Card>
           {errors.length > 0 && <div role="alert" className="rounded-xl border border-danger/40 p-3 text-sm text-danger">{errors.map((e) => <div key={e}>{e}</div>)}</div>}

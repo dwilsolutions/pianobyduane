@@ -100,21 +100,60 @@ export function normalizeDraft(input: unknown): Draft {
 
 // ───────────── Reading the streamed draft ─────────────
 
+export interface DraftProgress {
+  /** Section names seen so far in the chart. */
+  sections: string[];
+  /** Characters of chart received. */
+  chars: number;
+  /** Web searches made so far (their queries). */
+  searches: string[];
+  /** Pages returned by those searches. */
+  pages: number;
+}
+
 /**
- * Feeds Server-Sent Events text from the Messages API and collects the tool input JSON.
- * onProgress receives the section names seen so far.
+ * Feeds Server-Sent Events text from the Messages API. Collects the chord_chart tool input,
+ * ignoring other blocks (web searches, their results, text), and reports progress.
  */
-export function createDraftStream(onProgress?: (sections: string[], chars: number) => void) {
+export function createDraftStream(onProgress?: (p: DraftProgress) => void) {
   let buffer = '';
   let json = '';
   let error: string | null = null;
   let done = false;
+  const blocks = new Map<number, { type: string; name?: string; input: string }>();
+  const progress: DraftProgress = { sections: [], chars: 0, searches: [], pages: 0 };
+  const report = () => onProgress?.({ ...progress, sections: [...progress.sections], searches: [...progress.searches] });
+
   const handle = (data: string) => {
-    let ev: { type?: string; delta?: { type?: string; partial_json?: string }; error?: { message?: string } };
+    let ev: {
+      type?: string; index?: number;
+      content_block?: { type?: string; name?: string; content?: unknown };
+      delta?: { type?: string; partial_json?: string };
+      error?: { message?: string };
+    };
     try { ev = JSON.parse(data); } catch { return; }
-    if (ev.type === 'content_block_delta' && ev.delta?.type === 'input_json_delta') {
-      json += ev.delta.partial_json ?? '';
-      onProgress?.([...json.matchAll(/"name"\s*:\s*"([^"]{1,60})"/g)].map((m) => m[1]), json.length);
+    if (ev.type === 'content_block_start' && ev.index !== undefined && ev.content_block) {
+      blocks.set(ev.index, { type: ev.content_block.type ?? '', name: ev.content_block.name, input: '' });
+      if (ev.content_block.type === 'web_search_tool_result' && Array.isArray(ev.content_block.content)) {
+        progress.pages += ev.content_block.content.length;
+        report();
+      }
+    } else if (ev.type === 'content_block_delta' && ev.delta?.type === 'input_json_delta') {
+      const block = ev.index !== undefined ? blocks.get(ev.index) : undefined;
+      const part = ev.delta.partial_json ?? '';
+      if (!block || (block.type === 'tool_use' && block.name === 'chord_chart')) {
+        json += part;
+        progress.sections = [...json.matchAll(/"name"\s*:\s*"([^"]{1,60})"/g)].map((m) => m[1]);
+        progress.chars = json.length;
+        report();
+      } else if (block.type === 'server_tool_use') {
+        block.input += part;
+      }
+    } else if (ev.type === 'content_block_stop' && ev.index !== undefined) {
+      const block = blocks.get(ev.index);
+      if (block?.type === 'server_tool_use') {
+        try { const q = (JSON.parse(block.input) as { query?: string }).query; if (q) { progress.searches.push(q); report(); } } catch { /* partial */ }
+      }
     } else if (ev.type === 'message_stop') done = true;
     else if (ev.type === 'error') error = ev.error?.message ?? 'The chart service failed.';
   };
@@ -129,9 +168,13 @@ export function createDraftStream(onProgress?: (sections: string[], chars: numbe
         if (data) handle(data);
       }
     },
+    /** The chart, or { found: false } when the reply ended without one (e.g. after searching). */
     result(): unknown {
       if (error) throw new Error(error);
-      if (!json) throw new Error(done ? 'The chart service returned nothing.' : 'The connection ended early. Try again.');
+      if (!json) {
+        if (done) return { found: false, sections: [] };
+        throw new Error('The connection ended early. Try again.');
+      }
       try { return JSON.parse(json); } catch { throw new Error('The draft was cut off. Try again.'); }
     },
   };

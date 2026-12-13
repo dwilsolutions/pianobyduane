@@ -44,7 +44,7 @@ describe('streamed draft', () => {
   const ev = (o: object) => `event: x\ndata: ${JSON.stringify(o)}\n\n`;
   it('collects tool JSON across chunk boundaries and reports sections', () => {
     const seen: string[][] = [];
-    const s = createDraftStream((names) => seen.push(names));
+    const s = createDraftStream((p) => seen.push(p.sections));
     const full = ev({ type: 'content_block_delta', delta: { type: 'input_json_delta', partial_json: '{"found":true,"sections":[{"name":"Verse","bars":["C"]},' } })
       + ev({ type: 'content_block_delta', delta: { type: 'input_json_delta', partial_json: '{"name":"Chorus","bars":["G"]}]}' } })
       + ev({ type: 'message_stop' });
@@ -52,6 +52,27 @@ describe('streamed draft', () => {
     expect(s.result()).toEqual({ found: true, sections: [{ name: 'Verse', bars: ['C'] }, { name: 'Chorus', bars: ['G'] }] });
     expect(seen.at(-1)).toEqual(['Verse', 'Chorus']);
   });
+  it('ignores web-search blocks, reports searches, and keeps only the chart', () => {
+    const updates: { searches: string[]; pages: number }[] = [];
+    const s = createDraftStream((p) => updates.push({ searches: p.searches, pages: p.pages }));
+    s.push(ev({ type: 'content_block_start', index: 0, content_block: { type: 'server_tool_use', name: 'web_search' } })
+      + ev({ type: 'content_block_delta', index: 0, delta: { type: 'input_json_delta', partial_json: '{"query":"believe for it cece winans chords"}' } })
+      + ev({ type: 'content_block_stop', index: 0 })
+      + ev({ type: 'content_block_start', index: 1, content_block: { type: 'web_search_tool_result', content: [{ type: 'web_search_result' }, { type: 'web_search_result' }] } })
+      + ev({ type: 'content_block_start', index: 2, content_block: { type: 'text' } })
+      + ev({ type: 'content_block_start', index: 3, content_block: { type: 'tool_use', name: 'chord_chart' } })
+      + ev({ type: 'content_block_delta', index: 3, delta: { type: 'input_json_delta', partial_json: '{"found":true,"sections":[{"name":"Verse","bars":["Bb"]}]}' } })
+      + ev({ type: 'message_stop' }));
+    expect(s.result()).toEqual({ found: true, sections: [{ name: 'Verse', bars: ['Bb'] }] });
+    expect(updates.at(-1)).toEqual({ searches: ['believe for it cece winans chords'], pages: 2 });
+  });
+
+  it('treats a finished reply with no chart as not found', () => {
+    const s = createDraftStream();
+    s.push(ev({ type: 'content_block_start', index: 0, content_block: { type: 'text' } }) + ev({ type: 'message_stop' }));
+    expect(s.result()).toEqual({ found: false, sections: [] });
+  });
+
   it('surfaces errors and cut-off streams', () => {
     const s = createDraftStream();
     s.push(ev({ type: 'error', error: { message: 'Overloaded' } }));

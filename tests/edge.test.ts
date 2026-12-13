@@ -80,6 +80,22 @@ describe('edge api', () => {
     expect(calls.filter((c) => c.url.includes('anthropic')).length).toBe(3);
   });
 
+  it('lets the model search the web when asked, and explains a disabled search', async () => {
+    calls.length = 0;
+    claudeReply = () => new Response('event: message_stop\ndata: {"type":"message_stop"}\n\n', { headers: { 'content-type': 'text/event-stream' } });
+    const r = await post('/api/draft', { title: 'Believe For It', artist: 'CeCe Winans', search: true });
+    expect(r.status).toBe(200);
+    const body = JSON.parse(String(calls.find((c) => c.url.includes('anthropic'))!.init!.body));
+    expect(body.tools.map((t: { name: string }) => t.name)).toEqual(['web_search', 'chord_chart']);
+    expect(body.tools[0].type).toBe('web_search_20250305');
+    expect(body.tool_choice).toEqual({ type: 'auto' });
+    expect(body.messages[0].content).toMatch(/never copy lyrics/);
+
+    claudeReply = () => new Response('{"type":"error","error":{"type":"invalid_request_error","message":"web search is not enabled for this organization"}}', { status: 400 });
+    const off = await post('/api/draft', { title: 'Believe For It', search: true });
+    expect((await off.json()).error).toMatch(/Claude Console/);
+  });
+
   it('reports a missing key', async () => {
     env.ANTHROPIC_API_KEY = undefined;
     const r2 = await post('/api/draft', { title: 'Let It Be' });

@@ -1,6 +1,6 @@
 /** Calls to the app's own API (Netlify Edge Function), signed with the user's session. */
 import { supabase } from '@/lib/supabase';
-import { createDraftStream, normalizeDraft, type Draft } from '@/songs/sections';
+import { createDraftStream, normalizeDraft, type Draft, type DraftProgress } from '@/songs/sections';
 
 async function authHeaders() {
   const { data } = await supabase.auth.getSession();
@@ -23,9 +23,10 @@ export async function identifyVideo(url: string): Promise<Identified> {
   return r.json();
 }
 
-/** Streams a chart draft. onProgress gets the section names found so far. */
-export async function draftChart(title: string, artist: string, onProgress: (sections: string[], chars: number) => void, signal?: AbortSignal): Promise<Draft> {
-  const r = await fetch('/api/draft', { method: 'POST', headers: await authHeaders(), body: JSON.stringify({ title, artist }), signal });
+export type DraftStatus = DraftProgress & { stage: 'memory' | 'searching' };
+
+async function draftOnce(title: string, artist: string, search: boolean, onProgress: (p: DraftProgress) => void, signal?: AbortSignal): Promise<Draft> {
+  const r = await fetch('/api/draft', { method: 'POST', headers: await authHeaders(), body: JSON.stringify({ title, artist, search }), signal });
   if (!r.ok || !r.body) throw await failure(r);
   const stream = createDraftStream(onProgress);
   const reader = r.body.pipeThrough(new TextDecoderStream()).getReader();
@@ -35,4 +36,15 @@ export async function draftChart(title: string, artist: string, onProgress: (sec
     stream.push(value);
   }
   return normalizeDraft(stream.result());
+}
+
+/**
+ * Drafts a chart from the model's own knowledge; if it doesn't know the song,
+ * tries again letting it search the web for existing chord charts.
+ */
+export async function draftChart(title: string, artist: string, onStatus: (s: DraftStatus) => void, signal?: AbortSignal): Promise<Draft> {
+  const first = await draftOnce(title, artist, false, (p) => onStatus({ ...p, stage: 'memory' }), signal);
+  if (first.found) return first;
+  onStatus({ sections: [], chars: 0, searches: [], pages: 0, stage: 'searching' });
+  return draftOnce(title, artist, true, (p) => onStatus({ ...p, stage: 'searching' }), signal);
 }

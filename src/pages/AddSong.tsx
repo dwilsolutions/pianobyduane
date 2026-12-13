@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { ArrowLeft, Loader2 } from 'lucide-react';
-import { draftChart, identifyVideo, type Identified } from '@/data/chartService';
+import { draftChart, identifyVideo, type DraftStatus, type Identified } from '@/data/chartService';
+import { DraftStatusText } from '@/components/DraftStatusText';
 import { useSaveSong, type SongDraft } from '@/data/songs';
 import { parseYouTube } from '@/songs/youtube';
 import { Button, Card, Field, PageTitle } from '@/components/ui';
@@ -26,13 +27,14 @@ export default function AddSong() {
   const [title, setTitle] = useState('');
   const [artist, setArtist] = useState('');
   const [error, setError] = useState<unknown>(null);
-  const [progress, setProgress] = useState<{ sections: string[]; chars: number; seconds: number }>({ sections: [], chars: 0, seconds: 0 });
+  const [status, setStatus] = useState<DraftStatus | null>(null);
+  const [seconds, setSeconds] = useState(0);
   const abort = useRef<AbortController | null>(null);
 
   useEffect(() => () => abort.current?.abort(), []);
   useEffect(() => {
     if (phase !== 'drafting') return;
-    const t = setInterval(() => setProgress((p) => ({ ...p, seconds: p.seconds + 1 })), 1000);
+    const t = setInterval(() => setSeconds((n) => n + 1), 1000);
     return () => clearInterval(t);
   }, [phase]);
 
@@ -62,10 +64,10 @@ export default function AddSong() {
   const draft = async () => {
     setError(null);
     setPhase('drafting');
-    setProgress({ sections: [], chars: 0, seconds: 0 });
+    setStatus(null); setSeconds(0);
     abort.current = new AbortController();
     try {
-      const d = await draftChart(title, artist, (sections, chars) => setProgress((p) => ({ ...p, sections, chars })), abort.current.signal);
+      const d = await draftChart(title, artist, setStatus, abort.current.signal);
       if (!d.found) { setPhase('unknown'); return; }
       await saveAndCheck({
         title: title.trim(), artist: artist.trim(), youtube_id: found?.youtube_id ?? null,
@@ -118,12 +120,8 @@ export default function AddSong() {
 
       {phase === 'drafting' && (
         <Card className="flex flex-col gap-2 p-5" aria-live="polite" data-testid="draft-progress">
-          <div className="flex items-center gap-2 font-semibold"><Loader2 size={18} className="animate-spin text-accent" aria-hidden />Drafting the chart… {progress.seconds}s</div>
-          <div className="text-sm text-soft">
-            {progress.sections.length
-              ? <>Found so far: {progress.sections.join(' · ')}</>
-              : progress.chars ? 'Writing…' : 'Asking for the chart. This usually takes 15–40 seconds.'}
-          </div>
+          <div className="flex items-center gap-2 font-semibold"><Loader2 size={18} className="animate-spin text-accent" aria-hidden />{status?.stage === 'searching' ? 'Searching the web for chord charts…' : 'Drafting the chart…'} {seconds}s</div>
+          <div className="text-sm text-soft"><DraftStatusText status={status} /></div>
           <div><Button variant="ghost" onClick={() => { abort.current?.abort(); setPhase('confirm'); }}>Cancel</Button></div>
         </Card>
       )}
@@ -131,7 +129,7 @@ export default function AddSong() {
 
       {phase === 'unknown' && (
         <Card className="flex flex-col gap-3 p-5">
-          <div className="font-semibold">The app doesn't know this song well enough to draft it.</div>
+          <div className="font-semibold">No usable chart for this song, from memory or online.</div>
           <p className="m-0 text-sm text-soft">Rather than guess, it left the chart empty. You can fill it in by ear with the video beside you, or check the title and artist and try again.</p>
           <div className="flex flex-wrap gap-2">
             <Button onClick={() => saveAndCheck(emptyDraft(title.trim(), artist.trim(), found?.youtube_id ?? null))}>Enter chords myself</Button>
