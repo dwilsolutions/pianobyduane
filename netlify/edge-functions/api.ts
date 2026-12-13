@@ -11,6 +11,8 @@ const SUPABASE_URL = 'https://dwpwzruffnlsuhcaxbik.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_Bt6l0uPKd0jg_WCR1d_5Mg_3tSWb9gC';
 const FAST_MODEL = 'claude-haiku-5-5';
 const CHART_MODEL = 'claude-sonnet-5-5';
+// Tried in order if a model is refused or overloaded.
+const CHART_FALLBACKS = ['claude-opus-5-5', FAST_MODEL];
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
@@ -47,6 +49,15 @@ function claude(body: Record<string, unknown>) {
   });
 }
 
+/** The Claude API's own explanation of a failed request, logged for Netlify's function logs. */
+async function apiError(r: Response, what: string): Promise<string> {
+  const text = await r.text().catch(() => '');
+  let message = '';
+  try { message = (JSON.parse(text) as { error?: { message?: string } }).error?.message ?? ''; } catch { message = text.slice(0, 200); }
+  console.error(`[${what}] Claude API ${r.status}: ${text.slice(0, 500)}`);
+  return `The Claude API refused the request (${r.status})${message ? `: ${message}` : '.'}`;
+}
+
 async function identify(url: string) {
   const id = videoId(url);
   if (!id) return json({ error: 'That doesn’t look like a YouTube video link.' }, 400);
@@ -68,7 +79,7 @@ async function identify(url: string) {
     tool_choice: { type: 'tool', name: 'song' },
     messages: [{ role: 'user', content: `YouTube video title: ${meta.title ?? ''}\nChannel: ${meta.author_name ?? ''}\nWhich song is this? For covers, tutorials or backing tracks, give the original song and artist.` }],
   });
-  if (!r.ok) return json({ error: `The Claude API returned ${r.status}.` }, 502);
+  if (!r.ok) return json({ error: await apiError(r, 'identify') }, 502);
   const out = await r.json() as { content?: { type: string; input?: { title?: string; artist?: string; is_song?: boolean } }[] };
   const song = out.content?.find((c) => c.type === 'tool_use')?.input ?? {};
   return json({ youtube_id: id, video_title: meta.title ?? '', channel: meta.author_name ?? '', title: song.title ?? meta.title ?? '', artist: song.artist ?? '', is_song: song.is_song ?? true });
@@ -87,8 +98,8 @@ Rules:
 
 async function draft(title: string, artist: string) {
   if (!title.trim()) return json({ error: 'Give the song a title.' }, 400);
-  const r = await claude({
-    model: CHART_MODEL,
+  const request = (model: string) => claude({
+    model,
     max_tokens: 6000,
     stream: true,
     tools: [{
@@ -111,11 +122,15 @@ async function draft(title: string, artist: string) {
     tool_choice: { type: 'tool', name: 'chord_chart' },
     messages: [{ role: 'user', content: CHART_PROMPT(title.trim().slice(0, 200), artist.trim().slice(0, 200)) }],
   });
-  if (!r.ok || !r.body) {
-    const detail = await r.text().catch(() => '');
-    return json({ error: `The Claude API returned ${r.status}.`, detail: detail.slice(0, 300) }, 502);
+  let lastError = '';
+  for (const model of [CHART_MODEL, ...CHART_FALLBACKS]) {
+    const r = await request(model);
+    if (r.ok && r.body) return new Response(r.body, { headers: { 'content-type': 'text/event-stream', 'cache-control': 'no-store' } });
+    lastError = await apiError(r, `draft ${model}`);
+    // Try the next model when this one is refused, missing or overloaded; other errors won't change.
+    if (![400, 404, 429, 500, 529].includes(r.status)) break;
   }
-  return new Response(r.body, { headers: { 'content-type': 'text/event-stream', 'cache-control': 'no-store' } });
+  return json({ error: lastError }, 502);
 }
 
 export default async (req: Request) => {

@@ -47,6 +47,11 @@ export default function AddSong() {
     } catch (err) { setError(err); setPhase('link'); }
   };
 
+  const startOver = () => {
+    abort.current?.abort();
+    setFound(null); setTitle(''); setArtist(''); setLink(''); setError(null); setPhase('link');
+  };
+
   const saveAndCheck = async (draft: SongDraft) => {
     setPhase('saving');
     const id = await save.mutateAsync({ draft, status: 'draft' }).catch((err) => { setError(err); return null; });
@@ -102,6 +107,7 @@ export default function AddSong() {
               <div className="flex flex-wrap items-center gap-2">
                 <Button onClick={draft} disabled={!title.trim()}>Draft the chart</Button>
                 <Button variant="ghost" onClick={() => saveAndCheck(emptyDraft(title.trim(), artist.trim(), found.youtube_id))} disabled={!title.trim()}>Enter chords myself</Button>
+                <button type="button" onClick={startOver} className="min-h-11 px-2 text-sm text-muted hover:text-ink">Use a different video</button>
               </div>
             )}
             <p className="m-0 text-[13px] text-muted">The draft is written from what's known about the song; the app doesn't listen to the video. You'll check it by ear next. No lyrics are stored.</p>
@@ -130,6 +136,7 @@ export default function AddSong() {
           <div className="flex flex-wrap gap-2">
             <Button onClick={() => saveAndCheck(emptyDraft(title.trim(), artist.trim(), found?.youtube_id ?? null))}>Enter chords myself</Button>
             <Button variant="ghost" onClick={() => setPhase('confirm')}>Change title or artist</Button>
+            <Button variant="ghost" onClick={startOver}>Use a different video</Button>
           </div>
         </Card>
       )}

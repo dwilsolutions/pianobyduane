@@ -60,10 +60,27 @@ describe('edge api', () => {
     expect(body.messages[0].content).toMatch(/Do not include any lyrics/);
   });
 
-  it('reports Claude API failures and a missing key', async () => {
-    claudeReply = () => new Response('{"error":{"message":"overloaded"}}', { status: 529 });
+  it('falls back to another model when one is refused, and explains failures', async () => {
+    const replies = [
+      () => new Response('{"type":"error","error":{"type":"invalid_request_error","message":"model: claude-sonnet-5-5 is not available"}}', { status: 400 }),
+      () => new Response('event: message_stop\ndata: {"type":"message_stop"}\n\n', { headers: { 'content-type': 'text/event-stream' } }),
+    ];
+    let n = 0;
+    claudeReply = () => replies[Math.min(n++, 1)]();
+    const ok = await post('/api/draft', { title: 'Let It Be' });
+    expect(ok.status).toBe(200);
+    const models = calls.filter((c) => c.url.includes('anthropic')).map((c) => JSON.parse(String(c.init!.body)).model);
+    expect(models).toEqual(['claude-sonnet-5-5', 'claude-opus-5-5']);
+
+    calls.length = 0;
+    claudeReply = () => new Response('{"type":"error","error":{"type":"invalid_request_error","message":"Your credit balance is too low"}}', { status: 400 });
     const r = await post('/api/draft', { title: 'Let It Be' });
     expect(r.status).toBe(502);
+    expect((await r.json()).error).toBe('The Claude API refused the request (400): Your credit balance is too low');
+    expect(calls.filter((c) => c.url.includes('anthropic')).length).toBe(3);
+  });
+
+  it('reports a missing key', async () => {
     env.ANTHROPIC_API_KEY = undefined;
     const r2 = await post('/api/draft', { title: 'Let It Be' });
     expect((await r2.json()).error).toMatch(/ANTHROPIC_API_KEY/);

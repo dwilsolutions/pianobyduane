@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { ArrowDown, ArrowLeft, ArrowUp, Check, Play, Plus, Square, X } from 'lucide-react';
+import { ArrowDown, ArrowLeft, ArrowUp, Check, Loader2, Play, Plus, RefreshCw, Square, X } from 'lucide-react';
+import { draftChart } from '@/data/chartService';
 import { MAJOR_KEYS, MINOR_KEYS, pretty } from '@/theory/notes';
 import { draftProblems, toDraft, useDeleteSong, useSaveSong, useSong, type SongDraft } from '@/data/songs';
 import { formatBars, parseBars } from '@/songs/sections';
@@ -31,6 +32,7 @@ export default function SongEditor() {
   const [link, setLink] = useState('');
   const [errors, setErrors] = useState<string[]>([]);
   const [playing, setPlaying] = useState<{ section: number; bar: number } | null>(null);
+  const [redraft, setRedraft] = useState<{ state: 'idle' | 'asking' | 'working' | 'unknown'; names: string[]; error: unknown }>({ state: 'idle', names: [], error: null });
 
   useEffect(() => {
     if (song.data && !d) {
@@ -87,6 +89,19 @@ export default function SongEditor() {
     if (!arr.events.length) return;
     setPlaying({ section: si, bar: 0 });
     await playArrangement(arr, { onMarker: (bar) => setPlaying({ section: si, bar }), onEnd: () => setPlaying(null) });
+  };
+
+  /** Replace the chart with a fresh draft (not saved until you press Save). */
+  const runRedraft = async () => {
+    setRedraft({ state: 'working', names: [], error: null });
+    try {
+      const nd = await draftChart(d.title, d.artist, (names) => setRedraft((r) => ({ ...r, names })));
+      if (!nd.found) { setRedraft({ state: 'unknown', names: [], error: null }); return; }
+      setD({ ...d, song_key: nd.songKey, bpm: nd.bpm, beats_per_bar: nd.beatsPerBar, sections: nd.sections, form: nd.form });
+      setRedraft({ state: 'idle', names: [], error: null });
+    } catch (error) {
+      setRedraft({ state: 'idle', names: [], error });
+    }
   };
 
   const submit = async (status: 'draft' | 'ready') => {
@@ -186,6 +201,20 @@ export default function SongEditor() {
               <Field label="Time"><Select value={d.beats_per_bar} onChange={(e) => set({ beats_per_bar: Number(e.target.value) as SongDraft['beats_per_bar'] })}>{TIMES.map((t) => <option key={t.v} value={t.v}>{t.n}</option>)}</Select></Field>
             </div>
             <Field label="Notes"><textarea className={`${input} min-h-[70px] py-2`} value={d.notes} onChange={(e) => set({ notes: e.target.value })} /></Field>
+          </Card>
+          <Card className="flex flex-col gap-2 p-4">
+            {redraft.state === 'idle' && (
+              <button type="button" onClick={() => setRedraft({ ...redraft, state: 'asking' })} className="inline-flex min-h-11 items-center gap-2 self-start text-sm text-soft hover:text-ink"><RefreshCw size={16} aria-hidden />Redraft the chart</button>
+            )}
+            {redraft.state === 'asking' && (
+              <>
+                <p className="m-0 text-sm text-soft">Ask for a fresh draft of “{d.title}”{d.artist ? ` by ${d.artist}` : ''}? It replaces the sections below. Nothing is saved until you press Save.</p>
+                <div className="flex flex-wrap gap-2"><Button onClick={runRedraft} disabled={!d.title.trim()}>Redraft</Button><Button variant="ghost" onClick={() => setRedraft({ ...redraft, state: 'idle' })}>Cancel</Button></div>
+              </>
+            )}
+            {redraft.state === 'working' && <div className="flex items-center gap-2 text-sm text-soft" aria-live="polite"><Loader2 size={16} className="animate-spin text-accent" aria-hidden />Drafting… {redraft.names.length ? `found ${redraft.names.join(' · ')}` : 'this usually takes 15–40 seconds'}</div>}
+            {redraft.state === 'unknown' && <div className="text-sm text-soft">The app doesn't know this song well enough to draft it; your chart is unchanged. <button type="button" className="font-semibold" onClick={() => setRedraft({ ...redraft, state: 'idle' })}>OK</button></div>}
+            {redraft.error ? <ErrorNote error={redraft.error} /> : null}
           </Card>
           {errors.length > 0 && <div role="alert" className="rounded-xl border border-danger/40 p-3 text-sm text-danger">{errors.map((e) => <div key={e}>{e}</div>)}</div>}
           {save.error && <ErrorNote error={save.error} />}
