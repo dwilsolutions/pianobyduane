@@ -7,7 +7,7 @@ import { MAJOR_KEYS, MINOR_KEYS, pretty } from '@/theory/notes';
 import { draftProblems, toDraft, useDeleteSong, useSaveSong, useSong, type SongDraft } from '@/data/songs';
 import { formatBars, parseBars } from '@/songs/sections';
 import { parseYouTube } from '@/songs/youtube';
-import { arrangeBars, chordNotes } from '@/songs/playback';
+import { arrange, chordNotes, voiceParts } from '@/songs/playback';
 import { playArrangement, playNotes, stopPlayback } from '@/audio/engine';
 import { Button, Card, Field, PageTitle, Select, cx } from '@/components/ui';
 import { ConfirmButton, ErrorNote, Loading } from '@/components/feedback';
@@ -86,10 +86,11 @@ export default function SongEditor() {
 
   const play = async (si: number) => {
     if (playing) { stopPlayback(); setPlaying(null); return; }
-    const arr = arrangeBars([{ bars: d.sections[si].bars }], d.beats_per_bar, d.bpm);
+    const v = voiceParts([{ bars: d.sections[si].bars }], d.beats_per_bar, d.song_key);
+    const arr = arrange(v, d.bpm);
     if (!arr.events.length) return;
     setPlaying({ section: si, bar: 0 });
-    await playArrangement(arr, { onMarker: (bar) => setPlaying({ section: si, bar }), onEnd: () => setPlaying(null) });
+    await playArrangement(arr, { onMarker: (i) => setPlaying({ section: si, bar: v.events[i]?.bar ?? 0 }), onEnd: () => setPlaying(null) });
   };
 
   /** Replace the chart with a fresh draft (not saved until you press Save). */

@@ -1,10 +1,33 @@
 /** Roman-numeral analysis of chord symbols against a song key. */
-import { Note } from 'tonal';
+import { Interval, Note } from 'tonal';
 import { parseChord, suffixIntervals, type SongKey } from '@/songs/chart';
 
 const MAJOR_DEG: Record<number, string> = { 0: 'I', 1: '♭II', 2: 'II', 3: '♭III', 4: 'III', 5: 'IV', 6: '♯IV', 7: 'V', 8: '♭VI', 9: 'VI', 10: '♭VII', 11: 'VII' };
 // Minor keys are numbered against natural minor (III = relative major, VII = subtonic).
 const MINOR_DEG: Record<number, string> = { 0: 'I', 1: '♭II', 2: 'II', 3: 'III', 4: '♯III', 5: 'IV', 6: '♭V', 7: 'V', 8: 'VI', 9: '♯VI', 10: 'VII', 11: '♯VII' };
+
+const NUMERALS = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII'];
+// Scale degrees that are natural (no accidental) in major and in natural minor.
+const MAJOR_NATURAL: Record<number, string> = { 1: 'P', 2: 'M', 3: 'M', 4: 'P', 5: 'P', 6: 'M', 7: 'M' };
+const MINOR_NATURAL: Record<number, string> = { 1: 'P', 2: 'M', 3: 'm', 4: 'P', 5: 'P', 6: 'm', 7: 'm' };
+const ORDER = ['dd', 'd', 'm', 'M', 'A', 'AA'];
+
+/** Degree from the spelling: F♯ in B♭ is a raised 5th (♯V), G♭ a lowered 6th (♭VI). */
+function spelledDegree(tonic: string, root: string, minor: boolean): string | null {
+  const iv = Interval.get(Interval.distance(tonic, root));
+  if (iv.empty || !iv.num) return null;
+  const num = ((iv.num - 1) % 7 + 7) % 7 + 1;
+  const natural = (minor ? MINOR_NATURAL : MAJOR_NATURAL)[num];
+  const perfect = natural === 'P';
+  const q = iv.q === 'P' ? 'M' : iv.q;
+  const ref = perfect ? 'M' : natural;
+  // Perfect degrees: diminished is one step down, augmented one step up.
+  const scale = perfect ? ['dd', 'd', 'M', 'A', 'AA'] : ORDER;
+  const diff = scale.indexOf(q) - scale.indexOf(ref);
+  if (Number.isNaN(diff) || scale.indexOf(q) < 0) return null;
+  const acc = diff > 0 ? '♯'.repeat(diff) : '♭'.repeat(-diff);
+  return acc + NUMERALS[num - 1];
+}
 
 const chroma = (n: string) => Note.chroma(n.replace('♯', '#').replace('♭', 'b')) ?? 0;
 
@@ -41,7 +64,7 @@ export function romanNumeral(symbol: string, key: SongKey): string | null {
   if (!c) return null;
   const rootC = chroma(c.root);
   const deg = ((rootC - chroma(key.tonic)) % 12 + 12) % 12;
-  const base = (key.minor ? MINOR_DEG : MAJOR_DEG)[deg];
+  const base = spelledDegree(key.tonic, c.root, key.minor) ?? (key.minor ? MINOR_DEG : MAJOR_DEG)[deg];
   const { lower, mark } = qualityMark(c.suffix);
   const numeral = lower ? base.replace(/[IVX]+/, (m) => m.toLowerCase()) : base;
   const inv = c.bass ? inversion(rootC, suffixIntervals(c.suffix), c.bass) : '';

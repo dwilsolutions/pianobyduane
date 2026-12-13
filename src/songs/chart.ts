@@ -130,6 +130,16 @@ export interface TimedChord { chord: string; startBeat: number; beats: number; b
  * Turn a bar layout into timed chords. Source order: explicit bar layout, the chart's bar lines,
  * then one bar per chord in the chart's lyric lines.
  */
+/**
+ * How many beats each token of a bar gets. Even splits stay even; otherwise every token gets one beat
+ * and the last takes the rest (3 chords in 4/4 → 1 + 1 + 2), so the rhythm can be written down.
+ */
+export function slotBeats(tokens: number, beatsPerBar: number): number[] {
+  if (tokens <= 0) return [];
+  if (beatsPerBar % tokens === 0 || tokens > beatsPerBar) return Array(tokens).fill(beatsPerBar / tokens);
+  return [...Array(tokens - 1).fill(1), beatsPerBar - (tokens - 1)];
+}
+
 export function songTimeline(chart: string, bars: string, beatsPerBar: number, from?: SongKey, to?: SongKey): TimedChord[] {
   const tr = (c: string) => (from && to ? transposeChord(c, from, to) : c);
   let barList: string[][] = [];
@@ -147,12 +157,16 @@ export function songTimeline(chart: string, bars: string, beatsPerBar: number, f
   barList.forEach((tokens, i) => {
     const bar = tokens.length === 1 && tokens[0] === '%' && prevBar ? prevBar : tokens;
     prevBar = bar;
-    const per = beatsPerBar / bar.length;
+    const slots = slotBeats(bar.length, beatsPerBar);
+    let offset = 0;
     bar.forEach((t, j) => {
+      const len = slots[j];
+      const at = offset;
+      offset += len;
       const isContinue = t === '.' || t === '/';
-      if (isContinue && out.length) { out[out.length - 1].beats += per; return; }
+      if (isContinue && out.length) { out[out.length - 1].beats += len; return; }
       if (!parseChord(t)) return;
-      out.push({ chord: tr(t), startBeat: beat + j * per, beats: per, bar: i });
+      out.push({ chord: tr(t), startBeat: beat + at, beats: len, bar: i });
     });
     beat += beatsPerBar;
   });

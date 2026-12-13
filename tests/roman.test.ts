@@ -25,6 +25,14 @@ describe('roman numerals', () => {
   it('analyses the Just the Two of Us loop in A-flat', () => {
     expect(['Dbmaj7', 'C7', 'Fm7', 'Ebm7', 'Ab7'].map((c) => r(c, 'Ab'))).toEqual(['IVmaj7', 'III7', 'vi7', 'v7', 'I7']);
   });
+  it('names chromatic chords from their spelling', () => {
+    expect(r('F#dim7', 'Bb')).toBe('♯v°7');
+    expect(r('Gbmaj7', 'Bb')).toBe('♭VImaj7');
+    expect(r('F#dim7', 'C')).toBe('♯iv°7');
+    expect(r('Gb7', 'C')).toBe('♭V7');
+    expect(r('G#dim7', 'Am')).toBe('♯vii°7');
+    expect(r('C#m7b5', 'Am')).toBe('♯iiiø7');
+  });
   it('returns null for things that are not chords', () => {
     expect(r('N.C.', 'C')).toBeNull();
   });
