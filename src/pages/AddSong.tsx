@@ -14,7 +14,7 @@ const input = 'min-h-11 w-full rounded-[10px] border border-line bg-field px-3 t
 type Phase = 'link' | 'identifying' | 'confirm' | 'drafting' | 'saving' | 'unknown';
 
 const emptyDraft = (title: string, artist: string, youtube_id: string | null): SongDraft => ({
-  title, artist, youtube_id, song_key: 'C', bpm: 90, beats_per_bar: 4, notes: '',
+  title, artist, youtube_id, backing_youtube_id: null, song_key: 'C', bpm: 90, beats_per_bar: 4, notes: '',
   sections: [{ name: 'Verse', bars: '| % | % | % | % |', unsure: [] }], form: [0],
 });
 
@@ -70,7 +70,7 @@ export default function AddSong() {
       const d = await draftChart(title, artist, setStatus, abort.current.signal);
       if (!d.found) { setPhase('unknown'); return; }
       await saveAndCheck({
-        title: title.trim(), artist: artist.trim(), youtube_id: found?.youtube_id ?? null,
+        title: title.trim(), artist: artist.trim(), youtube_id: found?.youtube_id ?? null, backing_youtube_id: null,
         song_key: d.songKey, bpm: d.bpm, beats_per_bar: d.beatsPerBar, notes: d.note,
         sections: d.sections, form: d.form,
       });

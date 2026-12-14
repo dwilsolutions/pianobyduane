@@ -25,6 +25,8 @@ beforeAll(async () => {
   `);
   await db.exec(readFileSync('supabase/migrations/0005_song_first.sql', 'utf8'));
   await db.exec(readFileSync('supabase/migrations/0005_song_first.sql', 'utf8')); // re-runnable
+  await db.exec(readFileSync('supabase/migrations/0006_backing_track.sql', 'utf8'));
+  await db.exec(readFileSync('supabase/migrations/0006_backing_track.sql', 'utf8')); // re-runnable
 });
 
 describe('song-first tables', () => {
@@ -56,6 +58,12 @@ describe('song-first tables', () => {
     expect(after).toEqual({ n: 1 });
     await as(A, `delete from public.my_songs where id = '${song.id}'`);
     expect((await as(A, `select count(*)::int n from public.my_song_sections where song_id = '${song.id}'`)).rows[0]).toEqual({ n: 0 });
+  });
+
+  it('stores an optional backing-track video and checks it', async () => {
+    const ok = await as(A, `insert into public.my_songs (user_id, title, backing_youtube_id) values ('${A}', 'With backing', 'D6llpCStZG0') returning backing_youtube_id`);
+    expect(ok.rows[0]).toEqual({ backing_youtube_id: 'D6llpCStZG0' });
+    await expect(as(A, `insert into public.my_songs (user_id, title, backing_youtube_id) values ('${A}', 'Bad', 'not a video')`)).rejects.toThrow();
   });
 
   it('gives nothing to anonymous visitors', async () => {

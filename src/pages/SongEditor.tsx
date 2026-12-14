@@ -6,7 +6,7 @@ import { DraftStatusText } from '@/components/DraftStatusText';
 import { MAJOR_KEYS, MINOR_KEYS, pretty } from '@/theory/notes';
 import { draftProblems, toDraft, useDeleteSong, useSaveSong, useSong, type SongDraft } from '@/data/songs';
 import { formatBars, parseBars } from '@/songs/sections';
-import { parseYouTube } from '@/songs/youtube';
+import { backingSearches, parseYouTube } from '@/songs/youtube';
 import { arrange, chordNotes, voiceParts } from '@/songs/playback';
 import { playArrangement, playNotes, stopPlayback } from '@/audio/engine';
 import { Button, Card, Field, PageTitle, Select, cx } from '@/components/ui';
@@ -31,6 +31,7 @@ export default function SongEditor() {
   const del = useDeleteSong();
   const [d, setD] = useState<SongDraft | null>(null);
   const [link, setLink] = useState('');
+  const [backingLink, setBackingLink] = useState('');
   const [errors, setErrors] = useState<string[]>([]);
   const [playing, setPlaying] = useState<{ section: number; bar: number } | null>(null);
   const [redraft, setRedraft] = useState<{ state: 'idle' | 'asking' | 'working' | 'unknown'; status: DraftStatus | null; error: unknown }>({ state: 'idle', status: null, error: null });
@@ -39,6 +40,7 @@ export default function SongEditor() {
     if (song.data && !d) {
       setD(toDraft(song.data));
       setLink(song.data.youtube_id ? `https://www.youtube.com/watch?v=${song.data.youtube_id}` : '');
+      setBackingLink(song.data.backing_youtube_id ? `https://www.youtube.com/watch?v=${song.data.backing_youtube_id}` : '');
     }
   }, [song.data, d]);
   useEffect(() => () => stopPlayback(), []);
@@ -108,9 +110,11 @@ export default function SongEditor() {
 
   const submit = async (status: 'draft' | 'ready') => {
     const yt = link.trim() ? parseYouTube(link) : null;
-    const next = { ...d, youtube_id: yt?.id ?? null, sections: status === 'ready' ? d.sections.map((x) => ({ ...x, unsure: [] })) : d.sections };
+    const bt = backingLink.trim() ? parseYouTube(backingLink) : null;
+    const next = { ...d, youtube_id: yt?.id ?? null, backing_youtube_id: bt?.id ?? null, sections: status === 'ready' ? d.sections.map((x) => ({ ...x, unsure: [] })) : d.sections };
     const problems = draftProblems(next);
     if (link.trim() && !yt) problems.unshift('That YouTube link isn’t a video link.');
+    if (backingLink.trim() && !bt) problems.unshift('The backing-track link isn\u2019t a YouTube video link.');
     setErrors(problems);
     if (problems.length) return;
     const saved = await save.mutateAsync({ id: song.data!.id, draft: next, status }).catch(() => null);
@@ -201,6 +205,19 @@ export default function SongEditor() {
               <Field label="Key"><Select value={d.song_key} onChange={(e) => set({ song_key: e.target.value })}>{KEYS.map((k) => <option key={k} value={k}>{pretty(k)}</option>)}</Select></Field>
               <Field label="BPM"><input type="number" min={30} max={260} className={input} value={d.bpm} onChange={(e) => set({ bpm: Number(e.target.value) })} /></Field>
               <Field label="Time"><Select value={d.beats_per_bar} onChange={(e) => set({ beats_per_bar: Number(e.target.value) as SongDraft['beats_per_bar'] })}>{TIMES.map((t) => <option key={t.v} value={t.v}>{t.n}</option>)}</Select></Field>
+            </div>
+            <div id="backing" className="flex scroll-mt-4 flex-col gap-2 rounded-xl border border-line p-3" data-testid="backing-track">
+              <div className="text-sm font-semibold">Backing track (optional)</div>
+              <p className="m-0 text-[13px] text-muted">A version without piano to play along with. Search YouTube, copy the link of one you like and paste it here.</p>
+              <div className="flex flex-wrap gap-1.5">
+                {backingSearches(d.title, d.artist).map((x) => (
+                  <a key={x.label} href={x.url} target="_blank" rel="noreferrer" className="inline-flex min-h-9 items-center rounded-lg border border-edge px-2.5 text-[13px] text-ink no-underline hover:bg-surface2">{x.label}</a>
+                ))}
+              </div>
+              <div className="flex gap-2">
+                <input aria-label="Backing track link" className={`${input} min-w-0 flex-1`} value={backingLink} onChange={(e) => setBackingLink(e.target.value)} placeholder="https://www.youtube.com/watch?v=…" inputMode="url" />
+                {backingLink && <button type="button" onClick={() => setBackingLink('')} className="inline-flex min-h-11 min-w-11 items-center justify-center text-muted hover:text-danger" aria-label="Remove backing track"><X size={16} aria-hidden /></button>}
+              </div>
             </div>
             <Field label="Notes"><textarea className={`${input} min-h-[70px] py-2`} value={d.notes} onChange={(e) => set({ notes: e.target.value })} /></Field>
           </Card>

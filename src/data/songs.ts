@@ -17,6 +17,7 @@ export interface Song {
   title: string;
   artist: string;
   youtube_id: string | null;
+  backing_youtube_id: string | null;
   song_key: string;
   bpm: number;
   beats_per_bar: 2 | 3 | 4 | 6;
@@ -32,6 +33,7 @@ export interface SongDraft {
   title: string;
   artist: string;
   youtube_id: string | null;
+  backing_youtube_id: string | null;
   song_key: string;
   bpm: number;
   beats_per_bar: 2 | 3 | 4 | 6;
@@ -44,6 +46,7 @@ export const songFields = z.object({
   title: z.string().trim().min(1, 'Give the song a title.').max(200),
   artist: z.string().trim().max(200),
   youtube_id: z.string().regex(/^[A-Za-z0-9_-]{11}$/).nullable(),
+  backing_youtube_id: z.string().regex(/^[A-Za-z0-9_-]{11}$/).nullable(),
   song_key: z.string().regex(/^[A-G][#b]?m?$/, 'Choose a key.'),
   bpm: z.number().int().min(30, 'Tempo is at least 30.').max(260, 'Tempo is at most 260.'),
   beats_per_bar: z.union([z.literal(2), z.literal(3), z.literal(4), z.literal(6)]),
@@ -69,7 +72,7 @@ export function draftProblems(d: SongDraft): string[] {
 }
 
 const KEY = ['my-songs'] as const;
-const COLS = 'id, title, artist, youtube_id, song_key, bpm, beats_per_bar, form, status, notes, updated_at, sections:my_song_sections(id, song_id, position, name, bars, unsure)';
+const COLS = 'id, title, artist, youtube_id, backing_youtube_id, song_key, bpm, beats_per_bar, form, status, notes, updated_at, sections:my_song_sections(id, song_id, position, name, bars, unsure)';
 
 function check<T>(res: { data: T | null; error: { message: string } | null }): T {
   if (res.error) throw new Error(res.error.message);
@@ -92,7 +95,7 @@ export function useSong(id: string | undefined) {
 }
 
 export const toDraft = (s: Song): SongDraft => ({
-  title: s.title, artist: s.artist, youtube_id: s.youtube_id, song_key: s.song_key, bpm: s.bpm, beats_per_bar: s.beats_per_bar, notes: s.notes,
+  title: s.title, artist: s.artist, youtube_id: s.youtube_id, backing_youtube_id: s.backing_youtube_id ?? null, song_key: s.song_key, bpm: s.bpm, beats_per_bar: s.beats_per_bar, notes: s.notes,
   sections: s.sections.map((x) => ({ id: x.id, name: x.name, bars: x.bars, unsure: x.unsure })),
   form: s.form.map((fid) => s.sections.findIndex((x) => x.id === fid)).filter((i) => i >= 0),
 });

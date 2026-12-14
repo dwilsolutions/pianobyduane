@@ -25,6 +25,7 @@ export default function SongPage() {
   const [tab, setTab] = useState<string>('');
   const [sel, setSel] = useState<number | null>(null); // selected or sounding chord (event index)
   const [playing, setPlaying] = useState(false);
+  const [video, setVideo] = useState<'original' | 'backing'>('original');
   const view = useSettings((x) => x.sectionView);
   const voicing = useSettings((x) => x.voicing);
   const setSettings = useSettings((x) => x.set);
@@ -95,7 +96,18 @@ export default function SongPage() {
             </div>
           )}
         </div>
-        {s.youtube_id && <VideoEmbed id={s.youtube_id} title={s.title} />}
+        {(s.youtube_id || s.backing_youtube_id) && (
+          <div className="flex flex-col gap-2" data-testid="video-panel">
+            {s.youtube_id && s.backing_youtube_id && (
+              <Segmented label="Video" options={[{ id: 'original', name: 'Original' }, { id: 'backing', name: 'Backing track' }]} value={video} onChange={setVideo} />
+            )}
+            {(() => {
+              const id = video === 'backing' && s.backing_youtube_id ? s.backing_youtube_id : s.youtube_id ?? s.backing_youtube_id!;
+              return <VideoEmbed key={id} id={id} title={id === s.backing_youtube_id ? `${s.title} backing track` : s.title} />;
+            })()}
+            {!s.backing_youtube_id && <Link to={`/songs/${s.id}/edit#backing`} className="self-start text-[13px] text-soft">+ Add a backing track to play along with</Link>}
+          </div>
+        )}
       </div>
 
       <div>
