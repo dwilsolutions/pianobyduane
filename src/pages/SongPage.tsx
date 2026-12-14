@@ -1,6 +1,6 @@
 import { Suspense, lazy, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { ArrowLeft, Pencil, Play, Square } from 'lucide-react';
+import { ArrowLeft, Music, Pencil, Play, Square } from 'lucide-react';
 import { useDeleteSong, useSong, type Section } from '@/data/songs';
 import { formatKey, parseKey } from '@/songs/chart';
 import { parseBars } from '@/songs/sections';
@@ -14,6 +14,13 @@ import { ConfirmButton, ErrorNote, Loading } from '@/components/feedback';
 import { VideoEmbed } from '@/components/VideoEmbed';
 
 const Score = lazy(() => import('@/components/Score'));
+
+/** Same rule the score uses: keep the current bar in the upper middle of the screen. */
+function keepInView(el: Element) {
+  const r = el.getBoundingClientRect();
+  const h = window.innerHeight;
+  if (r.top < h * 0.15 || r.bottom > h * 0.6) window.scrollBy({ top: r.top - h * 0.3, behavior: 'smooth' });
+}
 
 const TIME: Record<number, string> = { 2: '2/4', 3: '3/4', 4: '4/4', 6: '6/8' };
 
@@ -32,6 +39,13 @@ export default function SongPage() {
 
   useEffect(() => () => stopPlayback(), []);
   useEffect(() => { if (song.data && !tab) setTab(song.data.sections[0]?.id ?? 'whole'); }, [song.data, tab]);
+
+  // In the Chords view, keep the sounding bar on screen while playing.
+  useEffect(() => {
+    if (!playing || view !== 'chords') return;
+    const el = document.querySelector('[data-active-bar="true"]');
+    if (el) keepInView(el);
+  }, [sel, playing, view]);
 
   const plays = useMemo(() => {
     const m = new Map<string, number>();
@@ -87,6 +101,7 @@ export default function SongPage() {
           {s.notes && <p className="m-0 text-sm text-soft">{s.notes}</p>}
           <div className="flex flex-wrap items-center gap-2 pt-1">
             <Link to={`/songs/${s.id}/edit`} className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-edge px-4 text-sm font-medium text-ink no-underline hover:bg-surface2"><Pencil size={16} aria-hidden />Edit chart</Link>
+            <Link to={`/songs/${s.id}/edit#backing`} className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-edge px-4 text-sm font-medium text-ink no-underline hover:bg-surface2"><Music size={16} aria-hidden />{s.backing_youtube_id ? 'Change backing track' : 'Add backing track'}</Link>
             <ConfirmButton label="Delete song" confirmLabel="Delete this song" busy={del.isPending} onConfirm={() => del.mutate(s.id, { onSuccess: () => navigate('/') })} />
           </div>
           {s.status === 'draft' && (
@@ -105,7 +120,6 @@ export default function SongPage() {
               const id = video === 'backing' && s.backing_youtube_id ? s.backing_youtube_id : s.youtube_id ?? s.backing_youtube_id!;
               return <VideoEmbed key={id} id={id} title={id === s.backing_youtube_id ? `${s.title} backing track` : s.title} />;
             })()}
-            {!s.backing_youtube_id && <Link to={`/songs/${s.id}/edit#backing`} className="self-start text-[13px] text-soft">+ Add a backing track to play along with</Link>}
           </div>
         )}
       </div>
@@ -143,7 +157,7 @@ export default function SongPage() {
 
           {view === 'score' ? (
             <Suspense fallback={<Card className="p-5 text-sm text-muted">Loading the score…</Card>}>
-              <Score voiced={voiced} beatsPerBar={s.beats_per_bar} songKey={s.song_key} selected={activeBar === null ? null : sel} onSelect={choose} />
+              <Score voiced={voiced} beatsPerBar={s.beats_per_bar} songKey={s.song_key} selected={activeBar === null ? null : sel} onSelect={choose} follow={playing} />
             </Suspense>
           ) : section ? (
             <BarGrid section={section} voiced={voiced} active={activeBar} onPick={choose} />
@@ -152,7 +166,7 @@ export default function SongPage() {
           )}
 
           {current && (
-            <Card className="flex flex-col gap-2 p-3">
+            <Card className={cx('flex flex-col gap-2 p-3', playing && 'sticky bottom-2 z-10 shadow-[0_-8px_30px_rgba(0,0,0,0.45)]')}>
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <strong>Keyboard · {current.chord.replace(/#/g, '♯').replace(/([A-G])b/g, '$1♭')}{current.roman ? ` (${current.roman})` : ''}</strong>
                 <span className="flex gap-4 text-[13px] text-soft"><span><i className="mr-1.5 inline-block h-3 w-3 rounded-sm bg-[#6fa8dc] align-[-1px]" />Left hand</span><span><i className="mr-1.5 inline-block h-3 w-3 rounded-sm bg-accent align-[-1px]" />Right hand</span></span>
@@ -187,7 +201,7 @@ function BarGrid({ section, voiced, active, onPick }: { section: Section; voiced
       {parseBars(section.bars).map((b, i) => {
         const events = voiced.events.filter((e) => e.bar === i);
         return (
-          <button key={i} type="button" onClick={() => events[0] && onPick(events[0].index)}
+          <button key={i} type="button" onClick={() => events[0] && onPick(events[0].index)} data-active-bar={active === i}
             className={cx('flex min-h-[92px] flex-col items-start gap-1 border-b border-r border-line px-3 py-2.5 text-left', active === i && 'bg-accent/20', section.unsure.includes(i + 1) && 'bg-accent/10')}>
             <span className="text-[11px] text-muted">Bar {i + 1}{b.repeat ? ' · repeat' : ''}{section.unsure.includes(i + 1) ? ' · check' : ''}</span>
             <span className="font-display text-[22px] font-semibold leading-tight">{events.length ? events.map((e) => e.chord).join(' ') : '–'}</span>
@@ -215,7 +229,7 @@ function WholeChords({ formSections, voiced, active, onOpen, onPick }: {
               {Array.from({ length: end - start }, (_, k) => start + k).map((bar) => {
                 const events = voiced.events.filter((e) => e.bar === bar);
                 return (
-                  <button key={bar} type="button" onClick={() => events[0] && onPick(events[0].index)} className={cx('mr-1 inline-block rounded px-1.5', active === bar && 'bg-accent text-onaccent')}>
+                  <button key={bar} type="button" onClick={() => events[0] && onPick(events[0].index)} data-active-bar={active === bar} className={cx('mr-1 inline-block rounded px-1.5', active === bar && 'bg-accent text-onaccent')}>
                     {events.map((e) => e.chord).join(' ') || '–'}
                   </button>
                 );

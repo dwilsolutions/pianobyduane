@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { ArrowDown, ArrowLeft, ArrowUp, Check, Loader2, Play, Plus, RefreshCw, Square, X } from 'lucide-react';
 import { draftChart, type DraftStatus } from '@/data/chartService';
 import { DraftStatusText } from '@/components/DraftStatusText';
@@ -44,6 +44,15 @@ export default function SongEditor() {
     }
   }, [song.data, d]);
   useEffect(() => () => stopPlayback(), []);
+  // "Add backing track" links here with #backing: jump to that box once the form is showing.
+  const location = useLocation();
+  useEffect(() => {
+    if (d && location.hash === '#backing') {
+      const el = document.getElementById('backing');
+      el?.scrollIntoView({ block: 'center' });
+      el?.querySelector('input')?.focus({ preventScroll: true });
+    }
+  }, [d === null, location.hash]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const unsureTotal = useMemo(() => d?.sections.reduce((n, s) => n + s.unsure.length, 0) ?? 0, [d]);
 

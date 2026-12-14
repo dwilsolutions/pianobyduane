@@ -24,8 +24,10 @@ const vfKey = (name: string) => {
 /** Key signatures VexFlow knows: majors like "Eb", minors like "F#m". */
 const vfKeySig = (songKey: string) => songKey;
 
-export function Score({ voiced, beatsPerBar, songKey, selected, onSelect }: {
+export function Score({ voiced, beatsPerBar, songKey, selected, onSelect, follow = false }: {
   voiced: Voiced; beatsPerBar: number; songKey: string; selected: number | null; onSelect: (i: number) => void;
+  /** Scroll the page to keep the selected chord in view (during playback). */
+  follow?: boolean;
 }) {
   const host = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(0);
@@ -45,15 +47,19 @@ export function Score({ voiced, beatsPerBar, songKey, selected, onSelect }: {
   useEffect(() => {
     const el = host.current;
     if (!el || !width) return;
+    // Hold the current height while redrawing, so the page doesn't shrink and lose its scroll position.
+    el.style.minHeight = `${el.offsetHeight}px`;
     el.innerHTML = '';
     setFailed(null);
     try {
       draw(el, width);
+      el.style.minHeight = '';
+      if (follow && selected !== null) keepInView(el.querySelector<SVGElement>('[data-selected="true"]'));
     } catch (e) {
       el.innerHTML = '';
       setFailed(e instanceof Error ? e.message : 'The score could not be drawn.');
     }
-  }, [width, voiced, selected, songKey, beatsPerBar]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [width, voiced, selected, songKey, beatsPerBar, follow]); // eslint-disable-line react-hooks/exhaustive-deps
 
   function draw(el: HTMLDivElement, w: number) {
     const perRow = w >= 900 ? 4 : w >= 560 ? 3 : 2;
@@ -134,6 +140,7 @@ export function Score({ voiced, beatsPerBar, songKey, selected, onSelect }: {
       [top, low].forEach((notes) => notes.forEach((n, k) => {
         const svg = n.getSVGElement();
         if (!svg || owners[k] < 0) return;
+        if (owners[k] === selected) svg.setAttribute('data-selected', 'true');
         svg.style.cursor = 'pointer';
         svg.addEventListener('click', () => select.current(owners[k]));
       }));
@@ -146,6 +153,14 @@ export function Score({ voiced, beatsPerBar, songKey, selected, onSelect }: {
       {failed && <p className="m-3 text-sm text-[#7a3b12]">The score couldn't be drawn for this section ({failed}). The chords view still works.</p>}
     </div>
   );
+}
+
+/** Scroll so the element sits in the upper middle of the screen, only when it has drifted out of the comfortable zone. */
+export function keepInView(el: Element | null) {
+  if (!el) return;
+  const r = el.getBoundingClientRect();
+  const h = window.innerHeight;
+  if (r.top < h * 0.15 || r.bottom > h * 0.6) window.scrollBy({ top: r.top - h * 0.3, behavior: 'smooth' });
 }
 
 export default Score;
